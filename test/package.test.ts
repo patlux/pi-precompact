@@ -63,8 +63,8 @@ test("actual npm tarball has only runtime files and loads without packaged dev d
   });
   assert.deepEqual(manifest.exports, { ".": "./src/index.ts" });
   assert.deepEqual(manifest.peerDependencies, {
-    "@earendil-works/pi-coding-agent": ">=1.2.0 <1.6.0",
-    "@earendil-works/pi-tui": ">=1.2.0 <1.6.0",
+    "@earendil-works/pi-coding-agent": ">=1.2.0 <1.7.0",
+    "@earendil-works/pi-tui": ">=1.2.0 <1.7.0",
   });
   assert.equal(manifest.dependencies, undefined);
   const f = await fixture([], [join(temp, "package/src/index.ts")]);
