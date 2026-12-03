@@ -21,17 +21,19 @@ test("adapter accepts the tested Pi releases and rejects others unless explicitl
     "1.6.9",
     "1.7.0",
     "1.7.9",
+    "1.8.0",
+    "1.8.9",
   ])
     assert.equal(supportsPi(version), true, version);
-  for (const version of ["1.1.9", "1.8.0", "2.0.0", "1.7.0-beta.1", "1.7", ""]) {
+  for (const version of ["1.1.9", "1.9.0", "2.0.0", "1.8.0-beta.1", "1.8", ""]) {
     assert.equal(supportsPi(version), false, version);
   }
   await assert.rejects(
-    loadNativeCompaction(undefined, "1.8.0", false),
-    /supports Pi 1\.2\.0 up to 1\.7\.x, not 1\.8\.0/,
+    loadNativeCompaction(undefined, "1.9.0", false),
+    /supports Pi 1\.2\.0 up to 1\.8\.x, not 1\.9\.0/,
   );
   // The opt-in skips only the range check: the installed package must still match the runtime.
-  await assert.rejects(loadNativeCompaction(undefined, "1.8.0", true), /versions do not match/);
+  await assert.rejects(loadNativeCompaction(undefined, "1.9.0", true), /versions do not match/);
 });
 
 test("canonical preparation respects omitted and replaced context", () => {
@@ -107,7 +109,7 @@ test("own fromHook file lists survive subsequent native preparation", () => {
   manager.appendMessage(assistant("new response"));
   const preparation = native.prepareCompaction(manager.getBranch(), settings);
   assert.ok(preparation);
-  assert.equal(preparation.fileOps.read.has("/fixture/read.ts"), false); // Pi 1.2 to 1.7 limitation
+  assert.equal(preparation.fileOps.read.has("/fixture/read.ts"), false); // Pi 1.2 to 1.8 limitation
   inheritOwnFiles(preparation, manager.getBranch());
   assert.ok(preparation.fileOps.read.has("/fixture/read.ts"));
   assert.ok(preparation.fileOps.edited.has("/fixture/write.ts"));
