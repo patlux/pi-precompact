@@ -11,8 +11,15 @@ import {
 import { inheritOwnFiles, isFileDetails } from "./files.ts";
 import { STATUS_KEY } from "./footer.ts";
 import { formatDuration, formatTokens } from "./format.ts";
-import type { NativeCompaction } from "./native.ts";
-import { fingerprint, type Snapshot, snapshotValid, validateResult } from "./validation.ts";
+import type { NativeCompaction, Preparation } from "./native.ts";
+import {
+  activeBranchSlice,
+  fingerprint,
+  fingerprintBranch,
+  type Snapshot,
+  snapshotValid,
+  validateResult,
+} from "./validation.ts";
 
 export interface Options {
   startRatio: number;
@@ -320,7 +327,7 @@ export class BackgroundCompaction {
     )
       return;
     const branch = ctx.sessionManager.getBranch();
-    const measured = buildSessionProjection(branch).messages.findLast(
+    const measured = buildSessionProjection(activeBranchSlice(branch)).messages.findLast(
       (message) =>
         message.role === "assistant" && message.stopReason !== "error" && message.stopReason !== "aborted",
     );
@@ -336,8 +343,23 @@ export class BackgroundCompaction {
       sessionId: ctx.sessionManager.getSessionId(),
       identity: this.identity(ctx),
       entryCount: branch.length,
-      branchHash: fingerprint(branch),
-      preparation: structuredClone(preparation),
+      branchHash: fingerprintBranch(branch, branch.length),
+      preparation: {
+        firstKeptEntryId: preparation.firstKeptEntryId,
+        tokensBefore: preparation.tokensBefore,
+        settings: { ...preparation.settings },
+      },
+    };
+    let workPreparation: Preparation | undefined = {
+      ...preparation,
+      messagesToSummarize: [...preparation.messagesToSummarize],
+      turnPrefixMessages: [...preparation.turnPrefixMessages],
+      fileOps: {
+        read: new Set(preparation.fileOps.read),
+        written: new Set(preparation.fileOps.written),
+        edited: new Set(preparation.fileOps.edited),
+      },
+      settings: { ...preparation.settings },
     };
     const controller = new AbortController();
     const job: Job = { snapshot, controller, promise: Promise.resolve(undefined), startedAt: Date.now() };
@@ -347,9 +369,12 @@ export class BackgroundCompaction {
     timeout.unref();
     // Defer invocation so a synchronous provider error is handled identically.
     const work = Promise.resolve().then(() => {
+      const currentPreparation = workPreparation;
+      workPreparation = undefined;
       controller.signal.throwIfAborted();
+      if (!currentPreparation) return undefined;
       return this.native.compact(
-        snapshot.preparation,
+        currentPreparation,
         model,
         undefined,
         undefined,
@@ -381,7 +406,10 @@ export class BackgroundCompaction {
         this.show(ctx, "ready", "Summary held until native threshold compaction");
         return result;
       })
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        workPreparation = undefined;
+        clearTimeout(timeout);
+      });
   }
 
   async beforeCompact(
