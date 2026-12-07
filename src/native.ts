@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import * as piCodingAgent from "@earendil-works/pi-coding-agent";
 import {
   type compact,
   getPackageDir,
@@ -26,6 +27,15 @@ function isNativeCompaction(value: unknown): value is NativeCompaction {
   return (
     isRecord(value) && typeof value.prepareCompaction === "function" && typeof value.compact === "function"
   );
+}
+
+/** Reuse the already-loaded Pi host export when it exposes canonical compaction directly. */
+export function resolveHostNativeCompaction(host: unknown = piCodingAgent): NativeCompaction | undefined {
+  if (!isNativeCompaction(host)) return undefined;
+  return {
+    prepareCompaction: host.prepareCompaction,
+    compact: host.compact,
+  };
 }
 
 /** The Pi releases that CI tests, as [first supported, first unsupported]. Patch releases count. */
@@ -72,6 +82,10 @@ export async function loadNativeCompaction(
     metadata.version !== version
   ) {
     throw new Error("Pi package and runtime versions do not match");
+  }
+  if (root === getPackageDir()) {
+    const hostNative = resolveHostNativeCompaction();
+    if (hostNative) return hostNative;
   }
   const module: unknown = await import(pathToFileURL(join(root, "dist/core/compaction/compaction.js")).href);
   if (!isNativeCompaction(module)) throw new Error("Pi native compaction API is unavailable");

@@ -253,3 +253,18 @@ test("a custom footer is left alone; Pi's status row stays the fallback", async 
   assert.equal(f.statuses.get(STATUS_KEY), "precompact: idle");
   assert.deepEqual(f.errors, []);
 });
+
+test("settled footer decorator preserves array identity on unchanged renders and invalidates on updates", async (t) => {
+  const f = await fixture([precompact], [], "tui");
+  t.after(() => f.close());
+  const first = f.footer.render(160);
+  const second = f.footer.render(160);
+  assert.equal(second, first, "steady-state unchanged render returns cached array identity");
+  const narrower = f.footer.render(140);
+  assert.notEqual(narrower, first, "width change invalidates cache");
+  f.statuses.set("goal", "working");
+  const withOtherStatus = f.footer.render(160);
+  assert.notEqual(withOtherStatus, first, "status map change invalidates cache");
+  assert.equal(withOtherStatus.length, 3);
+  assert.equal(f.footer.render(160), withOtherStatus, "updated steady state caches again");
+});

@@ -126,6 +126,11 @@ export class Reveal implements RevealView {
     return !this.measured && this.motion;
   }
 
+  /** Whether the reveal has permanently finished and `phase()` will always return `Infinity`. */
+  get isSettled(): boolean {
+    return this.measured && this.startedAt === undefined;
+  }
+
   phase(key: string): number | undefined {
     if (!this.measured) {
       // Every appended entry moves the leaf; only then can a measured response have arrived.
@@ -500,6 +505,44 @@ export function inlineStatus(
   return rest === undefined ? [lines[0], inline] : [lines[0], inline, rest];
 }
 
+interface CachedFooterRender {
+  width: number;
+  lines: string[];
+  statuses: [string, string][];
+  state: Label | undefined;
+  applied: boolean | undefined;
+  start: number | undefined;
+  threshold: number | undefined;
+  after: number | undefined;
+  window: number | undefined;
+  runningSince: number | undefined;
+  result: string[];
+}
+
+function sameLines(a: readonly string[], b: readonly string[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function sameStatuses(
+  cached: readonly [string, string][],
+  statuses: ReadonlyMap<string, string> | undefined,
+): boolean {
+  const size = statuses?.size ?? 0;
+  if (cached.length !== size) return false;
+  if (!statuses) return true;
+  let index = 0;
+  for (const [key, value] of statuses) {
+    const entry = cached[index++];
+    if (!entry || entry[0] !== key || entry[1] !== value) return false;
+  }
+  return true;
+}
+
 /**
  * Decorate the render method of this one footer instance. Other decorators may wrap it
  * before or after; each keeps the other's lines. Returns an idempotent undo.
@@ -516,15 +559,59 @@ export function decorateFooter(
   }
   const original = footer.render;
   let active = true;
+  let cached: CachedFooterRender | undefined;
   const render = function (this: FooterComponent, width: number): string[] {
     const lines = original.call(this, width);
     if (!active) return lines;
     const current = state();
+    const isRunningText =
+      options.style === "text" && current?.state === "running" && current.runningSince !== undefined;
+    const revealSettled =
+      options.reveal === undefined || (options.reveal instanceof Reveal && options.reveal.isSettled);
+    const statuses = readStatuses(this);
+    if (
+      !isRunningText &&
+      revealSettled &&
+      cached &&
+      cached.width === width &&
+      cached.state === current?.state &&
+      cached.applied === current?.applied &&
+      cached.start === current?.start &&
+      cached.threshold === current?.threshold &&
+      cached.after === current?.after &&
+      cached.window === current?.window &&
+      cached.runningSince === current?.runningSince &&
+      sameLines(cached.lines, lines) &&
+      sameStatuses(cached.statuses, statuses)
+    ) {
+      return cached.result;
+    }
     const now = Date.now();
     // The text style counts the running time in seconds: ask for the render of the next second.
-    if (options.style === "text" && current?.state === "running" && current.runningSince !== undefined)
+    if (isRunningText && current.runningSince !== undefined)
       options.tick?.(1000 - ((now - current.runningSince) % 1000));
-    return inlineStatus(lines, readStatuses(this), current, theme, width, { ...options, now });
+    const result = inlineStatus(lines, statuses, current, theme, width, { ...options, now });
+    if (
+      !isRunningText &&
+      (options.reveal === undefined || (options.reveal instanceof Reveal && options.reveal.isSettled))
+    ) {
+      cached = {
+        width,
+        lines: [...lines],
+        statuses: statuses ? [...statuses] : [],
+        state: current?.state,
+        applied: current?.applied,
+        start: current?.start,
+        threshold: current?.threshold,
+        after: current?.after,
+        window: current?.window,
+        runningSince: current?.runningSince,
+        result,
+      };
+    } else {
+      cached = undefined;
+    }
+    return result;
   };
   const mark: Mark = {
     original,

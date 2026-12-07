@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { estimateTokens, SessionManager } from "@earendil-works/pi-coding-agent";
 import { inheritOwnFiles } from "../src/files.ts";
-import { loadNativeCompaction, supportsPi } from "../src/native.ts";
+import { loadNativeCompaction, resolveHostNativeCompaction, supportsPi } from "../src/native.ts";
 import { fingerprint, validateResult } from "../src/validation.ts";
 import { assistant, native, result } from "./helpers.ts";
 
@@ -160,4 +160,16 @@ test("recognizes hosts that ship no Pi package next to the binary", async () => 
   const withPackage = await mkdtemp(join(tmpdir(), "precompact-pkg-"));
   await writeFile(join(withPackage, "package.json"), "{}");
   assert.equal(hasPackageMetadata(withPackage), true, "an installed Pi package is detected");
+});
+
+test("reuses host compaction exports directly when available without importing unbundled dist", () => {
+  assert.equal(resolveHostNativeCompaction({}), undefined);
+  assert.equal(resolveHostNativeCompaction({ compact: native.compact }), undefined);
+  const resolved = resolveHostNativeCompaction({
+    prepareCompaction: native.prepareCompaction,
+    compact: native.compact,
+  });
+  assert.ok(resolved);
+  assert.equal(resolved.prepareCompaction, native.prepareCompaction);
+  assert.equal(resolved.compact, native.compact);
 });
